@@ -88,8 +88,9 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
   <p>Kam se kam 3, zyada se zyada 5 gaane. Jis gaane ka background music poora chalana hai, us par Background music wala nishan lagao. Baaki gaano ka background sound hatakar sirf awaaz chalegi, ek ke baad ek hisse mein, har gaana apni jagah se aage badhta rahega. Har gaane ke box par uske hisse ki lambai khud set karo, kaun sa gaana kitne second rahega ye aapke haath mein hai.</p>
   <div id="songs"></div>
   <div class="note">
-    <b>Background hatane ki sachchai:</b> browser ke andar background hatana best-effort hai, studio jaisa 100% saaf nahi hoga.
-    Stereo gaano mein beech wali awaaz alag karke background kaafi kam ho jata hai, lekin kuch background reh sakta hai. Mono gaane mein background alag karna mushkil hai.
+    <b>Background hatane ki sachchai:</b> sirf ek hi background chalega, baaki gaano ka background hatakar sirf awaaz rahegi.
+    Mix setting mein "background kitna hataye" wala slider hai, Halka, Zyada ya Poora khud set karo.
+    Browser ke andar ye best-effort hai, studio jaisa 100% saaf nahi hoga. Kuch halka background reh sakta hai, mono gaane mein alag karna mushkil hai.
   </div>
 </section>
 
@@ -107,6 +108,10 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
     <div class="ctl">
       <label for="reverb">Remix reverb / echo <span class="val" id="revVal">35%</span></label>
       <input type="range" id="reverb" min="0" max="100" step="5" value="35">
+    </div>
+    <div class="ctl">
+      <label for="bgRemove">Baaki gaano ka background kitna hataye <span class="val" id="bgRemoveVal">Zyada</span></label>
+      <input type="range" id="bgRemove" min="0" max="2" step="1" value="1">
     </div>
   </div>
 </section>
@@ -202,6 +207,7 @@ const bind=(id,vid,fmt)=>{ const el=$(id); const upd=()=>$(vid).textContent=fmt(
 bind("speed","speedVal",v=>(+v).toFixed(2)+"x");
 bind("bass","bassVal",v=>"+"+v+" dB");
 bind("reverb","revVal",v=>v+"%");
+bind("bgRemove","bgRemoveVal",v=>["Halka","Zyada","Poora"][+v]);
 
 let voiceFile=null, recordedBlob=null, mediaRec=null, recChunks=[];
 $("voiceFile").addEventListener("change",e=>{
@@ -251,36 +257,108 @@ async function decode(ctx, fileOrBlob){
   return await ctx.decodeAudioData(buf);
 }
 
-// Baaki gaano se sirf awaaz (vocals) nikaalo, background kam karo.
-// Tareeka: stereo center-channel extraction. Awaaz aam taur par beech (center) mein hoti hai,
-// background dono taraf phaila hota hai. mid=(L+R)/2 mein center zyada aata hai, side=(L-R)/2 mein
-// phaila hua background. Jahan side taqatwar ho wahan mid ko dabaa do, taaki background kam ho jaye.
-// Ye best-effort hai, studio jaisa 100% saaf nahi hota. Mono gaane mein alag karna sambhav nahi,
-// waisa ka waisa lautaa do.
-function extractVocals(ctx, buf){
+// FFT (iterative Cooley-Tukey), size power of two
+function fft(re, im, inverse){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){
+    let bit=n>>1;
+    for(; j&bit; bit>>=1) j^=bit;
+    j^=bit;
+    if(i<j){
+      let t=re[i]; re[i]=re[j]; re[j]=t;
+      t=im[i]; im[i]=im[j]; im[j]=t;
+    }
+  }
+  for(let len=2; len<=n; len<<=1){
+    const ang=(inverse?2:-2)*Math.PI/len;
+    const wr=Math.cos(ang), wi=Math.sin(ang);
+    for(let i=0;i<n;i+=len){
+      let cwr=1, cwi=0;
+      for(let k=0;k<len/2;k++){
+        const ur=re[i+k], ui=im[i+k];
+        const vr=re[i+k+len/2]*cwr - im[i+k+len/2]*cwi;
+        const vi=re[i+k+len/2]*cwi + im[i+k+len/2]*cwr;
+        re[i+k]=ur+vr; im[i+k]=ui+vi;
+        re[i+k+len/2]=ur-vr; im[i+k+len/2]=ui-vi;
+        const nwr=cwr*wr - cwi*wi; cwi=cwr*wi + cwi*wr; cwr=nwr;
+      }
+    }
+  }
+  if(inverse) for(let i=0;i<n;i++){ re[i]/=n; im[i]/=n; }
+}
+
+// Awaaz wali frequency band par zor: neeche ka bass/drum aur upar ki chamak kam,
+// taaki dusre gaane ka drum/bass mix mein na aaye. strength 0..1
+function vocalBandGain(freq, strength){
+  let g;
+  const low=Math.pow(1-strength,2);
+  if(freq<150) g=low;
+  else if(freq<300) g=low + (freq-150)/150*(1-low);
+  else if(freq<=3400) g=1;
+  else if(freq<6000) g=1 - (freq-3400)/2600*0.55*strength;
+  else g=1-0.75*strength;
+  return Math.max(0.02,g);
+}
+
+// Baaki gaano se sirf awaaz (vocals) nikaalo, background remove karo.
+// Tareeka: STFT spectral gating. Har frequency bin mein dekho ki awaaz beech (center,
+// mid=(L+R)/2) mein hai ya dono taraf phaili (side=(L-R)/2) hai. Jo hissa beech mein
+// nahi hai use soft mask se dabaa do. Saath mein vocal band (300Hz-3.4kHz) par zor,
+// neeche ka bass/drum aur upar ki chamak kam. strength: Halka 0.35, Zyada 0.7, Poora 1.
+// Ye best-effort hai, studio jaisa 100% saaf nahi hota. Mono gaane mein sirf band wala
+// hissa kaam karega, background poori tarah alag nahi hoga.
+function extractVocals(ctx, buf, strength){
   const len=buf.length, rate=buf.sampleRate;
   const out=ctx.createBuffer(2, len, rate);
   const oL=out.getChannelData(0), oR=out.getChannelData(1);
-  if(buf.numberOfChannels<2){
-    const d=buf.getChannelData(0);
-    oL.set(d); oR.set(d);
-    return out;
+  const L=buf.getChannelData(0);
+  const R=buf.numberOfChannels>1 ? buf.getChannelData(1) : L;
+
+  const N=2048, H=512, half=N/2;
+  const win=new Float32Array(N);
+  for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));
+  const acc=new Float32Array(len), norm=new Float32Array(len);
+  const mRe=new Float64Array(N), mIm=new Float64Array(N);
+  const sRe=new Float64Array(N), sIm=new Float64Array(N);
+  const smoothM=new Float64Array(half+1), smoothS=new Float64Array(half+1);
+  const thresh=0.30+0.35*strength;
+  const power=1.2+2.2*strength;
+  const floor=0.18*(1-strength)+0.01;
+
+  for(let start=-H; start<len; start+=H){
+    for(let i=0;i<N;i++){
+      const idx=start+i;
+      const l=(idx>=0&&idx<len)?L[idx]:0;
+      const r=(idx>=0&&idx<len)?R[idx]:0;
+      mRe[i]=((l+r)*0.5)*win[i]; mIm[i]=0;
+      sRe[i]=((l-r)*0.5)*win[i]; sIm[i]=0;
+    }
+    fft(mRe,mIm,false);
+    fft(sRe,sIm,false);
+    for(let k=0;k<=half;k++){
+      const mMag=Math.hypot(mRe[k],mIm[k]);
+      const sMag=Math.hypot(sRe[k],sIm[k]);
+      smoothM[k]+=0.5*(mMag-smoothM[k]);
+      smoothS[k]+=0.5*(sMag-smoothS[k]);
+      const ratio=smoothM[k]/(smoothM[k]+smoothS[k]+1e-9);
+      let t=(ratio-thresh)/(1-thresh);
+      t=t<0?0:t>1?1:t;
+      const mask=floor+(1-floor)*Math.pow(t,power);
+      const gain=mask*vocalBandGain(k*rate/N, strength);
+      mRe[k]*=gain; mIm[k]*=gain;
+      if(k>0&&k<half){ mRe[N-k]*=gain; mIm[N-k]*=gain; }
+    }
+    fft(mRe,mIm,true);
+    for(let i=0;i<N;i++){
+      const idx=start+i;
+      if(idx<0||idx>=len) continue;
+      acc[idx]+=mRe[i]*win[i];
+      norm[idx]+=win[i]*win[i];
+    }
   }
-  const L=buf.getChannelData(0), R=buf.getChannelData(1);
-  // takreeban 10ms ki smoothing window ke liye one-pole coefficient
-  const a=1-Math.exp(-1/(0.010*rate));
-  let eMid=0, eSide=0;
   for(let i=0;i<len;i++){
-    const mid=(L[i]+R[i])*0.5;
-    const side=(L[i]-R[i])*0.5;
-    eMid += a*(mid*mid - eMid);
-    eSide += a*(side*side - eSide);
-    // center hissa kitna hai: 1 = sirf center (awaaz), 0.5 ke aas-paas = phaila background
-    const centerShare=eMid/(eMid+eSide+1e-9);
-    // background wale hisse ko zor se dabao, awaaz wale ko rehne do
-    let mask=Math.pow(Math.max(0,(centerShare-0.35)/0.65), 1.5);
-    if(mask>1) mask=1;
-    const v=mid*mask*1.35; // thoda gain, taaki awaaz background music ke upar saaf sune
+    let v=norm[i]>1e-6 ? acc[i]/norm[i] : 0;
+    v*=1.45; // awaaz aage rakho taaki background music ke upar saaf sune
     oL[i]=v; oR[i]=v;
   }
   return out;
@@ -346,16 +424,17 @@ $("makeBtn").addEventListener("click", async ()=>{
       return s;
     }
 
-    // background poora
-    addSource(bgBuf, 0, 0, totalDur, 0.5, true);
+    // background poora, halka neeche volume par taaki awaaz saaf sunai de
+    addSource(bgBuf, 0, 0, totalDur, 0.38, true);
 
     // Baaki gaano ki sirf awaaz, clip rotation mein:
     // pehle gaane ka hissa, phir dusre ka, phir teesre ka, phir PEHLE gaane ka
     // AG LA hissa (jahan uska pehla hissa khatm hua wahan se aage, wahi hissa dobara nahi),
     // phir dusre ka agla hissa, aise hi background khatm hone tak.
     // Har gaana apni jagah (cursor) se aage badhta hai; gaana khatm ho jaye to shuru se.
+    const bgStrength=[0.35,0.7,1][+$("bgRemove").value];
     const others=chosen.filter(x=>x.i!==bgIdx)
-      .map(x=>({ buf:extractVocals(off, decoded[x.i]), cursor:0, segLen:+$("seg"+x.i).value }));
+      .map(x=>({ buf:extractVocals(off, decoded[x.i], bgStrength), cursor:0, segLen:+$("seg"+x.i).value }));
 
     function addVocalClip(track, when, segDur){
       // segDur = mix mein sunai dene wali lambai; gaane ke andar segDur*speed second katega
@@ -364,7 +443,7 @@ $("makeBtn").addEventListener("click", async ()=>{
         if(track.cursor>=track.buf.duration-0.05) track.cursor=0; // khatm, shuru se
         const remain=track.buf.duration-track.cursor;
         const take=Math.min(need, remain);
-        addSource(track.buf, at, track.cursor, take/speed, 1.15, true);
+        addSource(track.buf, at, track.cursor, take/speed, 1.25, true);
         track.cursor+=take;
         at+=take/speed;
         need-=take;
