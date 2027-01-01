@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mix Band: Slow Vibe Song Mixer</title>
-<meta name="description" content="Mix Band: 3 to 5 gaane daalo, ek ka background music poora chalega, baaki ke hisse slow vibe, bass aur reverb ke saath mix honge. Final mix download karo. Sab kuch aapke browser mein hota hai.">
+<meta name="description" content="Mix Band: 3 to 5 gaane daalo, ek ka background music poora chalega, baaki gaano ka background hatakar sirf awaaz slow vibe, bass aur reverb ke saath mix hogi. Final mix download karo. Sab kuch aapke browser mein hota hai.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Righteous&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
@@ -44,6 +44,10 @@ input[type=file]{width:100%;margin-top:12px;color:var(--text-2);font-size:14px;m
 label.bg{display:flex;align-items:center;gap:8px;font-size:14px;border:1px solid var(--line);padding:8px 16px;border-radius:999px;cursor:pointer;min-height:40px;margin-left:auto}
 label.bg input{accent-color:var(--accent);width:18px;height:18px}
 label.bg:has(input:checked){border-color:var(--accent);color:var(--accent)}
+.song .segrow{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.song .segrow label{font-size:14px;color:var(--text-2)}
+.song .segrow select{width:auto;min-height:44px;padding:8px 12px}
+.song .segrow select:disabled{opacity:.4}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:16px}
 @media(max-width:560px){.grid{grid-template-columns:1fr}.wordmark{font-size:42px}}
 .ctl label{display:block;font-size:14px;font-weight:500;margin-bottom:8px}
@@ -73,7 +77,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
 <body>
 <header>
   <div class="wordmark">MIX <span>BAND</span></div>
-  <p class="tagline">Teen se paanch gaane daalo. Ek ka background music poora chalega, baaki ke hisse slow vibe, bass aur reverb ke saath uske upar mix honge.</p>
+  <p class="tagline">Teen se paanch gaane daalo. Ek ka background music poora chalega, baaki gaano ka background hatakar sirf unki awaaz slow vibe, bass aur reverb ke saath uske upar mix hogi.</p>
   <div class="wave" id="wave" aria-hidden="true"></div>
 </header>
 
@@ -81,20 +85,17 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
 
 <section class="card">
   <div class="step"><h2><span class="no">1.</span> Gaane daalo</h2></div>
-  <p>Kam se kam 3, zyada se zyada 5 gaane. Jis gaane ka background music poora chalana hai, us par Background music wala nishan lagao.</p>
+  <p>Kam se kam 3, zyada se zyada 5 gaane. Jis gaane ka background music poora chalana hai, us par Background music wala nishan lagao. Baaki gaano ka background sound hatakar sirf awaaz chalegi, ek ke baad ek hisse mein, har gaana apni jagah se aage badhta rahega. Har gaane ke box par uske hisse ki lambai khud set karo, kaun sa gaana kitne second rahega ye aapke haath mein hai.</p>
   <div id="songs"></div>
+  <div class="note">
+    <b>Background hatane ki sachchai:</b> browser ke andar background hatana best-effort hai, studio jaisa 100% saaf nahi hoga.
+    Stereo gaano mein beech wali awaaz alag karke background kaafi kam ho jata hai, lekin kuch background reh sakta hai. Mono gaane mein background alag karna mushkil hai.
+  </div>
 </section>
 
 <section class="card">
   <div class="step"><h2><span class="no">2.</span> Mix setting</h2></div>
   <div class="grid">
-    <div class="ctl">
-      <label for="segLen">Har hisse ki lambai</label>
-      <select id="segLen">
-        <option value="20">20 second</option><option value="25">25 second</option><option value="30">30 second</option><option value="35">35 second</option>
-        <option value="40" selected>40 second</option><option value="45">45 second</option><option value="50">50 second</option><option value="55">55 second</option><option value="60">60 second</option>
-      </select>
-    </div>
     <div class="ctl">
       <label for="speed">Slow vibe speed <span class="val" id="speedVal">0.85x</span></label>
       <input type="range" id="speed" min="0.65" max="1" step="0.01" value="0.85">
@@ -167,14 +168,29 @@ const $ = id => document.getElementById(id);
 const songsEl = $("songs");
 const files = [null,null,null,null,null];
 
+const segOptions=[20,25,30,35,40,45,50,55,60]
+  .map(s=>`<option value="${s}" ${s===40?"selected":""}>${s} second</option>`).join("");
 for (let i=0;i<5;i++){
   const d=document.createElement("div"); d.className="song";
   d.innerHTML = `<div class="row"><span class="track">0${i+1}</span><b>Gaana ${i+1}</b>
     <label class="bg"><input type="radio" name="bg" value="${i}" ${i===0?"checked":""}> Background music</label></div>
     <input type="file" accept="audio/*" data-i="${i}">
-    <div class="fname" id="fn${i}">Koi gaana nahi chuna</div>`;
+    <div class="fname" id="fn${i}">Koi gaana nahi chuna</div>
+    <div class="segrow">
+      <label for="seg${i}">Is gaane ka hissa kitne second rahe</label>
+      <select id="seg${i}" data-seg="${i}">${segOptions}</select>
+    </div>`;
   songsEl.appendChild(d);
 }
+// Background wala gaana poora chalta hai, uske hisse ki lambai kaam ki nahi, isliye band rakho
+function syncSegDisabled(){
+  const bgIdx=+document.querySelector('input[name=bg]:checked').value;
+  for(let i=0;i<5;i++) $("seg"+i).disabled = (i===bgIdx);
+}
+songsEl.addEventListener("change", e=>{
+  if(e.target.name==="bg") syncSegDisabled();
+});
+syncSegDisabled();
 songsEl.addEventListener("change", e=>{
   if(e.target.type!=="file") return;
   const i=+e.target.dataset.i, f=e.target.files[0]||null;
@@ -235,6 +251,41 @@ async function decode(ctx, fileOrBlob){
   return await ctx.decodeAudioData(buf);
 }
 
+// Baaki gaano se sirf awaaz (vocals) nikaalo, background kam karo.
+// Tareeka: stereo center-channel extraction. Awaaz aam taur par beech (center) mein hoti hai,
+// background dono taraf phaila hota hai. mid=(L+R)/2 mein center zyada aata hai, side=(L-R)/2 mein
+// phaila hua background. Jahan side taqatwar ho wahan mid ko dabaa do, taaki background kam ho jaye.
+// Ye best-effort hai, studio jaisa 100% saaf nahi hota. Mono gaane mein alag karna sambhav nahi,
+// waisa ka waisa lautaa do.
+function extractVocals(ctx, buf){
+  const len=buf.length, rate=buf.sampleRate;
+  const out=ctx.createBuffer(2, len, rate);
+  const oL=out.getChannelData(0), oR=out.getChannelData(1);
+  if(buf.numberOfChannels<2){
+    const d=buf.getChannelData(0);
+    oL.set(d); oR.set(d);
+    return out;
+  }
+  const L=buf.getChannelData(0), R=buf.getChannelData(1);
+  // takreeban 10ms ki smoothing window ke liye one-pole coefficient
+  const a=1-Math.exp(-1/(0.010*rate));
+  let eMid=0, eSide=0;
+  for(let i=0;i<len;i++){
+    const mid=(L[i]+R[i])*0.5;
+    const side=(L[i]-R[i])*0.5;
+    eMid += a*(mid*mid - eMid);
+    eSide += a*(side*side - eSide);
+    // center hissa kitna hai: 1 = sirf center (awaaz), 0.5 ke aas-paas = phaila background
+    const centerShare=eMid/(eMid+eSide+1e-9);
+    // background wale hisse ko zor se dabao, awaaz wale ko rehne do
+    let mask=Math.pow(Math.max(0,(centerShare-0.35)/0.65), 1.5);
+    if(mask>1) mask=1;
+    const v=mid*mask*1.35; // thoda gain, taaki awaaz background music ke upar saaf sune
+    oL[i]=v; oR[i]=v;
+  }
+  return out;
+}
+
 function impulse(ctx, dur, decay){
   const rate=ctx.sampleRate, len=rate*dur;
   const ir=ctx.createBuffer(2,len,rate);
@@ -261,7 +312,7 @@ $("makeBtn").addEventListener("click", async ()=>{
     if(vSrc){ try{ voiceBuf=await decode(tmp,vSrc); }catch(e){ voiceBuf=null; } }
     await tmp.close();
 
-    const speed=+$("speed").value, segLen=+$("segLen").value;
+    const speed=+$("speed").value;
     const bassDb=+$("bass").value, revAmt=+$("reverb").value/100;
     const bgBuf=decoded[bgIdx];
     const totalDur=bgBuf.duration/speed;
@@ -298,15 +349,34 @@ $("makeBtn").addEventListener("click", async ()=>{
     // background poora
     addSource(bgBuf, 0, 0, totalDur, 0.5, true);
 
-    // baaki gaano ke hisse ek ke baad ek, background khatm hone tak loop
-    const others=chosen.filter(x=>x.i!==bgIdx).map(x=>decoded[x.i]);
+    // Baaki gaano ki sirf awaaz, clip rotation mein:
+    // pehle gaane ka hissa, phir dusre ka, phir teesre ka, phir PEHLE gaane ka
+    // AG LA hissa (jahan uska pehla hissa khatm hua wahan se aage, wahi hissa dobara nahi),
+    // phir dusre ka agla hissa, aise hi background khatm hone tak.
+    // Har gaana apni jagah (cursor) se aage badhta hai; gaana khatm ho jaye to shuru se.
+    const others=chosen.filter(x=>x.i!==bgIdx)
+      .map(x=>({ buf:extractVocals(off, decoded[x.i]), cursor:0, segLen:+$("seg"+x.i).value }));
+
+    function addVocalClip(track, when, segDur){
+      // segDur = mix mein sunai dene wali lambai; gaane ke andar segDur*speed second katega
+      let need=segDur*speed, at=when, guard=0;
+      while(need>0.05 && guard<10){
+        if(track.cursor>=track.buf.duration-0.05) track.cursor=0; // khatm, shuru se
+        const remain=track.buf.duration-track.cursor;
+        const take=Math.min(need, remain);
+        addSource(track.buf, at, track.cursor, take/speed, 1.15, true);
+        track.cursor+=take;
+        at+=take/speed;
+        need-=take;
+        guard++;
+      }
+    }
+
     let t=0, k=0;
     while(t < totalDur-2){
-      const buf=others[k % others.length];
-      const segDur=Math.min(segLen, totalDur-t);
-      const maxOff=Math.max(0, buf.duration - segDur*speed);
-      const off0=Math.min(20, maxOff); // shuru ka khaali hissa chhodo
-      addSource(buf, t, off0, segDur, 0.95, true);
+      const track=others[k % others.length];
+      const segDur=Math.min(track.segLen, totalDur-t);
+      addVocalClip(track, t, segDur);
       t+=segDur; k++;
       if(k>200) break;
     }
