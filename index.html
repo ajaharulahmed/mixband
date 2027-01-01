@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
 <title>Mix Band: Slow Vibe Song Mixer</title>
 <meta name="description" content="Mix Band: 3 to 5 gaane daalo, ek ka background music poora chalega, baaki gaano ka background hatakar sirf awaaz slow vibe, bass aur reverb ke saath mix hogi. Final mix download karo. Sab kuch aapke browser mein hota hai.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -77,6 +79,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
 <body>
 <header>
   <div class="wordmark">MIX <span>BAND</span></div>
+  <p style="font-family:var(--font-mono);color:var(--accent);font-size:14px;margin-top:8px">Version v5 &middot; naya fix laga hua hai</p>
   <p class="tagline">Teen se paanch gaane daalo. Ek ka background music poora chalega, baaki gaano ka background hatakar sirf unki awaaz slow vibe, bass aur reverb ke saath uske upar mix hogi.</p>
   <div class="wave" id="wave" aria-hidden="true"></div>
 </header>
@@ -102,16 +105,16 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
       <input type="range" id="speed" min="0.65" max="1" step="0.01" value="0.85">
     </div>
     <div class="ctl">
-      <label for="bass">Bass booster <span class="val" id="bassVal">+6 dB</span></label>
-      <input type="range" id="bass" min="0" max="15" step="1" value="6">
+      <label for="bass">Bass booster <span class="val" id="bassVal">+9 dB</span></label>
+      <input type="range" id="bass" min="0" max="18" step="1" value="9">
     </div>
     <div class="ctl">
-      <label for="reverb">Remix reverb / echo <span class="val" id="revVal">35%</span></label>
-      <input type="range" id="reverb" min="0" max="100" step="5" value="35">
+      <label for="reverb">Remix reverb / echo <span class="val" id="revVal">50%</span></label>
+      <input type="range" id="reverb" min="0" max="100" step="5" value="50">
     </div>
     <div class="ctl">
-      <label for="bgRemove">Baaki gaano ka background kitna hataye <span class="val" id="bgRemoveVal">Zyada</span></label>
-      <input type="range" id="bgRemove" min="0" max="2" step="1" value="1">
+      <label for="bgRemove">Baaki gaano ka background kitna hataye <span class="val" id="bgRemoveVal">Poora</span></label>
+      <input type="range" id="bgRemove" min="0" max="2" step="1" value="2">
     </div>
   </div>
 </section>
@@ -161,7 +164,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:24px 0 32px;l
   </div>
 </section>
 
-<footer>Mix Band, slow vibe, bass aur reverb ke saath apna mix.<br>Sirf apne gaano par istemal karein.</footer>
+<footer>Mix Band v5, slow vibe, bass aur reverb ke saath apna mix.<br>Sirf apne gaano par istemal karein.</footer>
 
 <script>
 "use strict";
@@ -291,9 +294,9 @@ function fft(re, im, inverse){
 // taaki dusre gaane ka drum/bass mix mein na aaye. strength 0..1
 function vocalBandGain(freq, strength){
   let g;
-  const low=Math.pow(1-strength,2);
-  if(freq<150) g=low;
-  else if(freq<300) g=low + (freq-150)/150*(1-low);
+  const low=Math.pow(1-strength,3);
+  if(freq<200) g=low;
+  else if(freq<350) g=low + (freq-200)/150*(1-low);
   else if(freq<=3400) g=1;
   else if(freq<6000) g=1 - (freq-3400)/2600*0.55*strength;
   else g=1-0.75*strength;
@@ -321,9 +324,9 @@ function extractVocals(ctx, buf, strength){
   const mRe=new Float64Array(N), mIm=new Float64Array(N);
   const sRe=new Float64Array(N), sIm=new Float64Array(N);
   const smoothM=new Float64Array(half+1), smoothS=new Float64Array(half+1);
-  const thresh=0.30+0.35*strength;
-  const power=1.2+2.2*strength;
-  const floor=0.18*(1-strength)+0.01;
+  const thresh=0.35+0.42*strength;
+  const power=1.5+3.2*strength;
+  const floor=0.12*(1-strength)+0.004;
 
   for(let start=-H; start<len; start+=H){
     for(let i=0;i<N;i++){
@@ -398,16 +401,17 @@ $("makeBtn").addEventListener("click", async ()=>{
     const off=new OfflineAudioContext(2, Math.ceil(totalDur*rate), rate);
 
     // master chain: bass -> compressor -> out ; reverb send
-    const bass=off.createBiquadFilter(); bass.type="lowshelf"; bass.frequency.value=200; bass.gain.value=bassDb;
+    const bass=off.createBiquadFilter(); bass.type="lowshelf"; bass.frequency.value=250; bass.gain.value=bassDb;
     const comp=off.createDynamicsCompressor();
-    bass.connect(comp); comp.connect(off.destination);
+    comp.threshold.value=-18; comp.ratio.value=4; comp.knee.value=20;
+    comp.connect(bass); bass.connect(off.destination);
     const conv=off.createConvolver(); conv.buffer=impulse(off,2.8,2.4);
-    const revGain=off.createGain(); revGain.gain.value=revAmt*0.55;
-    conv.connect(revGain); revGain.connect(bass);
+    const revGain=off.createGain(); revGain.gain.value=revAmt*0.95;
+    conv.connect(revGain); revGain.connect(comp);
     const echo=off.createDelay(1); echo.delayTime.value=0.32;
     const echoFb=off.createGain(); echoFb.gain.value=0.25;
-    const echoGain=off.createGain(); echoGain.gain.value=revAmt*0.3;
-    echo.connect(echoFb); echoFb.connect(echo); echo.connect(echoGain); echoGain.connect(bass);
+    const echoGain=off.createGain(); echoGain.gain.value=revAmt*0.5;
+    echo.connect(echoFb); echoFb.connect(echo); echo.connect(echoGain); echoGain.connect(comp);
 
     function addSource(buf, when, offset, dur, gainVal, useFx){
       const s=off.createBufferSource(); s.buffer=buf; s.playbackRate.value=speed;
@@ -418,21 +422,21 @@ $("makeBtn").addEventListener("click", async ()=>{
       g.gain.exponentialRampToValueAtTime(gainVal, when+fade);
       g.gain.setValueAtTime(gainVal, Math.max(when+fade, when+dur-fade));
       g.gain.exponentialRampToValueAtTime(0.0001, when+dur);
-      s.connect(g); g.connect(bass);
+      s.connect(g); g.connect(comp);
       if(useFx){ g.connect(conv); g.connect(echo); }
       s.start(when, offset, dur*speed+0.1);
       return s;
     }
 
     // background poora, halka neeche volume par taaki awaaz saaf sunai de
-    addSource(bgBuf, 0, 0, totalDur, 0.38, true);
+    addSource(bgBuf, 0, 0, totalDur, 0.5, true);
 
     // Baaki gaano ki sirf awaaz, clip rotation mein:
     // pehle gaane ka hissa, phir dusre ka, phir teesre ka, phir PEHLE gaane ka
     // AG LA hissa (jahan uska pehla hissa khatm hua wahan se aage, wahi hissa dobara nahi),
     // phir dusre ka agla hissa, aise hi background khatm hone tak.
     // Har gaana apni jagah (cursor) se aage badhta hai; gaana khatm ho jaye to shuru se.
-    const bgStrength=[0.35,0.7,1][+$("bgRemove").value];
+    const bgStrength=[0.5,0.85,1][+$("bgRemove").value];
     const others=chosen.filter(x=>x.i!==bgIdx)
       .map(x=>({ buf:extractVocals(off, decoded[x.i], bgStrength), cursor:0, segLen:+$("seg"+x.i).value }));
 
@@ -443,7 +447,7 @@ $("makeBtn").addEventListener("click", async ()=>{
         if(track.cursor>=track.buf.duration-0.05) track.cursor=0; // khatm, shuru se
         const remain=track.buf.duration-track.cursor;
         const take=Math.min(need, remain);
-        addSource(track.buf, at, track.cursor, take/speed, 1.25, true);
+        addSource(track.buf, at, track.cursor, take/speed, 1.35, true);
         track.cursor+=take;
         at+=take/speed;
         need-=take;
@@ -466,7 +470,7 @@ $("makeBtn").addEventListener("click", async ()=>{
       for(let vt=2; vt<totalDur-1; vt+=every){
         const s=off.createBufferSource(); s.buffer=voiceBuf;
         const g=off.createGain(); g.gain.value=1.1;
-        s.connect(g); g.connect(bass); g.connect(conv);
+        s.connect(g); g.connect(comp); g.connect(conv);
         s.start(vt);
       }
     }
@@ -481,7 +485,13 @@ $("makeBtn").addEventListener("click", async ()=>{
     $("playBtn").disabled=false; $("dlBtn").disabled=false;
     $("prog").value=100;
     const mins=Math.floor(totalDur/60), secs=Math.round(totalDur%60);
-    setStatus("Mix taiyaar hai. Lambai lagbhag "+mins+" minute "+secs+" second. Suno ya download karo.", false, true);
+    const bgNames=["Halka","Zyada","Poora"];
+    const monoNote=chosen.some(x=>decoded[x.i].numberOfChannels<2)
+      ? "\nNote: ek gaana mono hai, uska background poori tarah alag nahi ho sakta. Stereo gaana daalo to aur saaf hoga." : "";
+    setStatus("Mix taiyaar hai (v5). Lambai lagbhag "+mins+" minute "+secs+" second."
+      +"\nApply hua: background hatana "+bgNames[+$("bgRemove").value]
+      +", bass +"+bassDb+" dB, reverb "+Math.round(revAmt*100)+"%, slow "+speed.toFixed(2)+"x."
+      +monoNote+"\nSuno ya download karo.", false, true);
   }catch(err){
     console.error(err);
     setStatus("Mix nahi ban paya: "+err.message+"\nGaane MP3/WAV format mein hain ya nahi, check karo.", true);
